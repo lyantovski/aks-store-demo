@@ -151,3 +151,13 @@ See the [Azure Developer CLI](./docs/azd.md) documentation for instructions on h
 
 - [AKS Documentation](https://learn.microsoft.com/azure/aks)
 - [Kubernetes Learning Path](https://azure.microsoft.com/resources/kubernetes-learning-path)
+# Selective AKS releases (opt-in)
+
+Each `package-<service>` workflow watches `src/<service>/**`. PRs build but do not deploy. A merge to `main` builds and publishes the affected images; each successful build passes its registry digest directly to `deploy-store-service.yaml`. A change to two services rolls those two Deployments independently, not atomically. Docs-only changes do not release an application image. Full-stack main E2E remains manually dispatchable.
+
+Before enabling releases:
+
+- Protect `main` with required PR reviews, checks and workflow code owners. Use squash or ordinary PR merges. Create the `store-release` GitHub environment with a required reviewer and deployment branch `main` only.
+- Federate a dedicated Azure identity to `repo:lyantovski/aks-store-demo:environment:store-release` with audience `api://AzureADTokenExchange`. Set environment variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AKS_RESOURCE_GROUP`, and `AKS_CLUSTER_NAME`. Do not use the worker identity or an admin kubeconfig.
+- Require a reachable Entra-enabled AKS API, cluster user credential retrieval, and namespace RBAC (`get`, `patch`, `list`, `watch` on the eight named application Deployments in `aks-store-demo`). Ensure the nodes can pull each GHCR package. Do not expose a private API to enable a hosted runner; use a trusted networked runner instead.
+- Set repository variable `STORE_RELEASE_ENABLED=true` **last**. Each deployment checks that the build commit belongs to a merged PR and that its service sources have not been superseded. On failure inspect the rollout and restore the last known-good digest; there is no automatic rollback. Record deployed digests in Helm values before reinstalling or upgrading the store, since Helm can otherwise restore older images.
