@@ -1,4 +1,5 @@
 <template>
+  <h1>Contoso Pet Store</h1>
   <div class="product-list">
     <ProductCard v-for="product in products" :key="product.id" :product="product" />
   </div>
