@@ -3,10 +3,7 @@
 name: test-e2e-main
 
 on:
-  push:
-    branches:
-      - main
-
+  # Full-stack provisioning is a separate, explicitly requested test.
   workflow_dispatch:
 
 permissions:

@@ -4,8 +4,6 @@ on:
   pull_request:
     branches:
       - "main"
-    paths:
-      - "src/store-front/**"
   push:
     branches:
       - "main"
@@ -16,31 +14,21 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish-container-image:
+  checks:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Set environment variables
-        id: set-variables
-        run: |
-          echo "REPOSITORY=ghcr.io/$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-          echo "IMAGE=store-front" >> "$GITHUB_OUTPUT"
-          echo "VERSION=$(echo ${GITHUB_SHA} | cut -c1-7)" >> "$GITHUB_OUTPUT"
-          echo "CREATED=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
-
-      - name: Env variable output
-        id: test-variables
-        run: |
-          echo ${{ steps.set-variables.outputs.REPOSITORY }}
-          echo ${{ steps.set-variables.outputs.IMAGE }}
-          echo ${{ steps.set-variables.outputs.VERSION }}
-          echo ${{ steps.set-variables.outputs.CREATED }}
-
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test release safeguards offline
+        run: |
+          python3 -B -m unittest discover -s .github/storefront
+          helm lint charts/aks-store-demo
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -96,6 +84,40 @@ jobs:
         env:
           CI: "true"
 
+  eligibility:
+    if: github.repository == 'lyantovski/aks-store-demo' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && vars.STOREFRONT_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify reviewed storefront-only merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          MERGERS: ${{ vars.STOREFRONT_HUMAN_MERGERS }}
+        run: bash .github/storefront/eligible.sh
+
+  publish:
+    needs: [checks, eligibility]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      IMAGE: ghcr.io/lyantovski/aks-store-demo/store-front
+      DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      DOCKER_BUILD_SUMMARY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -107,16 +129,83 @@ jobs:
           password: ${{ github.token }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: src/store-front
           file: src/store-front/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' }}
-          tags: |
-            ${{ steps.set-variables.outputs.REPOSITORY }}/${{ steps.set-variables.outputs.IMAGE }}:latest
-            ${{ steps.set-variables.outputs.REPOSITORY }}/${{ steps.set-variables.outputs.IMAGE }}:${{ steps.set-variables.outputs.VERSION }}
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
           labels: |
-            org.opencontainers.image.source=${{ github.repositoryUrl }}
-            org.opencontainers.image.created=${{ steps.set-variables.outputs.CREATED }}
-            org.opencontainers.image.revision=${{ steps.set-variables.outputs.VERSION }}
+            org.opencontainers.image.source=https://github.com/lyantovski/aks-store-demo
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Verify registry manifest bytes against build output
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect --raw "$IMAGE:$GITHUB_SHA" > index.json
+          echo "${DIGEST#sha256:}  index.json" | sha256sum --check --status
+          jq -e 'any(.manifests[]; .platform.os=="linux" and .platform.architecture=="amd64")' index.json >/dev/null
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment: storefront-release
+    timeout-minutes: 20
+    concurrency:
+      group: storefront-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CORE_OUTPUT: none
+      AZURE_CORE_ONLY_SHOW_ERRORS: 'true'
+      CLIENT: ${{ vars.STOREFRONT_CLIENT_ID }}
+      TENANT: ${{ vars.STOREFRONT_TENANT_ID }}
+      SUB: ${{ vars.STOREFRONT_SUBSCRIPTION_ID }}
+      RG: ${{ vars.STOREFRONT_AKS_RG }}
+      AKS: ${{ vars.STOREFRONT_AKS_NAME }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/storefront
+      - name: Check target, digest and main head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for id in "$CLIENT" "$TENANT" "$SUB"; do
+            [[ "$id" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]
+          done
+          [[ -n "$RG" && -n "$AKS" && "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected).commit.sha')" = "$GITHUB_SHA"
+      - uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29
+        with:
+          kubelogin-version: v0.2.18
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ env.CLIENT }}
+          tenant-id: ${{ env.TENANT }}
+          subscription-id: ${{ env.SUB }}
+      - name: Require managed Entra user access; never request local credentials
+        run: |
+          set -eu
+          az aks show -g "$RG" -n "$AKS" -o json | jq -e '.aadProfile.managed == true and .enableRbac == true and .aadProfile.enableAzureRbac != true' >/dev/null
+          export KUBECONFIG="$RUNNER_TEMP/storefront-kubeconfig"
+          umask 077
+          az aks get-credentials -g "$RG" -n "$AKS" --format exec --file "$KUBECONFIG"
+          kubelogin convert-kubeconfig -l azurecli
+          echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
+      - name: Release and verify storefront
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/storefront/release.py
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/storefront-kubeconfig"

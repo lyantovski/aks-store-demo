@@ -1,7 +1,27 @@
+{{- $image := printf "%s:%s" .Values.storeFront.image.repository (.Values.storeFront.image.tag | default .Chart.AppVersion) -}}
+{{- $pin := .Values.storeFront.releaseBootstrapImage | default "" -}}
+{{- if .Release.IsUpgrade -}}
+  {{- $live := lookup "apps/v1" "Deployment" .Release.Namespace "store-front" -}}
+  {{- if and $pin (not $live) }}{{ fail "release pin: existing storefront required for upgrade (use server-side dry run)" }}{{ end -}}
+  {{- if $live -}}
+    {{- with index ($live.metadata.annotations | default dict) "storefront.release/image" -}}
+      {{- if ne . (index $live.spec.template.spec.containers 0).image }}{{ fail "release pin: live image drift" }}{{ end -}}
+      {{- $pin = . -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $pin -}}
+  {{- $image = $pin -}}
+  {{- if not (regexMatch "^ghcr\\.io/(lyantovski|azure-samples)/aks-store-demo/store-front@sha256:[0-9a-f]{64}$" $image) }}{{ fail "release pin: expected immutable storefront image" }}{{ end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: store-front
+  {{- if $pin }}
+  annotations:
+    storefront.release/image: {{ $image | quote }}
+  {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
@@ -16,7 +36,7 @@ spec:
         "kubernetes.io/os": linux
       containers:
       - name: store-front
-        image: {{ .Values.storeFront.image.repository }}:{{ .Values.storeFront.image.tag | default .Chart.AppVersion }}
+        image: {{ $image | quote }}
         ports:
         - containerPort: 8080
           name: store-front
