@@ -1,5 +1,3 @@
-# composite workflow to test the azd deployment of the app
-# uses a github federated identity
 name: test-e2e-main
 
 on:
@@ -8,13 +6,50 @@ on:
       - main
 
   workflow_dispatch:
+    inputs:
+      azure_e2e:
+        description: Provision and destroy a separate Azure test environment instead of using Compose
+        type: boolean
+        default: false
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
   test-e2e:
+    if: ${{ !inputs.azure_e2e }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Start isolated store from this commit
+        run: docker compose up -d --build --wait --wait-timeout 240 store-front store-admin
+      - name: Install browser tests
+        working-directory: tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Exercise storefront and admin
+        working-directory: tests
+        run: |
+          printf '%s\n' 'SERVICE_STORE_FRONT_ENDPOINT_URL=http://127.0.0.1:8080' 'SERVICE_STORE_ADMIN_ENDPOINT_URL=http://127.0.0.1:8081' > .env
+          npm run test:e2e
+      - name: Record service status
+        if: failure()
+        run: docker compose ps --all
+      - name: Upload browser report
+        if: ${{ !cancelled() && hashFiles('tests/playwright-report/index.html') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: playwright-report
+          path: tests/playwright-report/
+          retention-days: 10
+
+  azure-e2e:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.azure_e2e }}
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yaml
     secrets: inherit
     with:
