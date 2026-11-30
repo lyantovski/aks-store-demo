@@ -20,7 +20,6 @@ jobs:
     env:
       SERVICE: ${{ inputs.service }}
       DIGEST: ${{ inputs.digest }}
-      KUBECONFIG: ${{ runner.temp }}/store-aks.config
     steps:
       - name: Require a merged PR and current service sources
         env:
@@ -55,6 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$AKS_RG" == rg-sandbox-kata && "$AKS_NAME" == sandbox-kata-aks-v2 ]]
+          export KUBECONFIG="$RUNNER_TEMP/store-aks.config"
           if [[ "$(az aks show -g "$AKS_RG" -n "$AKS_NAME" --query aadProfile.managed -o tsv)" != true ]]; then
             echo "::error::This release requires a Microsoft Entra-enabled Kubernetes API, not an admin kubeconfig."
             exit 1
