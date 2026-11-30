@@ -58,6 +58,8 @@ jobs:
           context: src/product-service
           file: src/product-service/Dockerfile
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=package-product-service
+          cache-to: type=gha,scope=package-product-service,mode=max
           push: ${{ github.event_name == 'push' }}
           tags: |
             ${{ steps.set-variables.outputs.REPOSITORY }}/${{ steps.set-variables.outputs.IMAGE }}:latest

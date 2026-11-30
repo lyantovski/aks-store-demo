@@ -73,6 +73,8 @@ jobs:
           context: src/ai-service
           file: src/ai-service/Dockerfile
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=package-ai-service
+          cache-to: type=gha,scope=package-ai-service,mode=max
           push: ${{ github.event_name == 'push' }}
           tags: |
             ${{ steps.set-variables.outputs.REPOSITORY }}/${{ steps.set-variables.outputs.IMAGE }}:latest

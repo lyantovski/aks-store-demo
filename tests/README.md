@@ -6,6 +6,8 @@ On pushes to `main`, `test-e2e-main` builds the storefront, admin and their depe
 
 For the separate Azure provisioning test, use **Run workflow** and select `azure_e2e`. That path requires the Azure federated login, test environment settings and Playwright service configuration used by `test-e2e-reusable.yaml`. Use only a disposable Azure environment: the workflow runs `azd down --force --purge`.
 
+The runner builds five application images with Docker Bake. Each service has a separate GitHub Actions layer cache; Compose starts the resulting images without rebuilding. A cache miss or eviction affects build time, not which revision is tested.
+
 ## Test Structure
 
 The test suite is organized into three main categories: functional tests, comprehensive end-to-end scenarios, and traffic simulation tests:

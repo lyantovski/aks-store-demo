@@ -22,8 +22,18 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Build E2E images with per-service layer caches
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e
+        with:
+          source: .
+          files: |
+            docker-compose.yml
+            .github/e2e-bake.hcl
+          targets: e2e
+          load: true
       - name: Start isolated store from this commit
-        run: docker compose up -d --build --wait --wait-timeout 240 store-front store-admin
+        run: docker compose -p aks-store-demo up -d --no-build --wait --wait-timeout 240 store-front store-admin
       - name: Install browser tests
         working-directory: tests
         run: |
@@ -36,7 +46,7 @@ jobs:
           npm run test:e2e
       - name: Record service status
         if: failure()
-        run: docker compose ps --all
+        run: docker compose -p aks-store-demo ps --all
       - name: Upload browser report
         if: ${{ !cancelled() && hashFiles('tests/playwright-report/index.html') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

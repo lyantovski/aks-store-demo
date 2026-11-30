@@ -58,6 +58,8 @@ jobs:
           context: src/virtual-worker
           file: src/virtual-worker/Dockerfile
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=package-virtual-worker
+          cache-to: type=gha,scope=package-virtual-worker,mode=max
           push: ${{ github.event_name == 'push' }}
           tags: |
             ${{ steps.set-variables.outputs.REPOSITORY }}/${{ steps.set-variables.outputs.IMAGE }}:latest

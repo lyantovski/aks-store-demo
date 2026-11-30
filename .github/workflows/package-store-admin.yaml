@@ -116,6 +116,8 @@ jobs:
           context: src/store-admin
           file: src/store-admin/Dockerfile
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=package-store-admin
+          cache-to: type=gha,scope=package-store-admin,mode=max
           push: ${{ github.event_name == 'push' }}
           tags: |
             ${{ steps.set-variables.outputs.REPOSITORY }}/${{ steps.set-variables.outputs.IMAGE }}:latest
