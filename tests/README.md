@@ -8,6 +8,8 @@ For the separate Azure provisioning test, use **Run workflow** and select `azure
 
 The runner builds five application images with Docker Bake. Each service has a separate GitHub Actions layer cache; Compose starts the resulting images without rebuilding. A cache miss or eviction affects build time, not which revision is tested.
 
+The service packaging workflows validate pull requests on native AMD64 and publish both AMD64 and ARM64 images on protected `main`. Live releases are separate from E2E: the optional `store-release` job consumes the exact digest from a successful package job. Leave `STORE_RELEASE_ENABLED` unset until the protected environment's GitHub OIDC identity has Entra Kubernetes API access and narrowly scoped deployment permissions in `aks-store-demo`. Do not use an AKS admin kubeconfig.
+
 ## Test Structure
 
 The test suite is organized into three main categories: functional tests, comprehensive end-to-end scenarios, and traffic simulation tests:

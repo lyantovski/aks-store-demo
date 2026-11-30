@@ -24,6 +24,8 @@ permissions:
 
 jobs:
   publish-container-image:
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: ubuntu-latest
     services:
       rabbitmq:
@@ -98,6 +100,7 @@ jobs:
           password: ${{ github.token }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: src/order-service
@@ -113,3 +116,15 @@ jobs:
             org.opencontainers.image.source=${{ github.repositoryUrl }}
             org.opencontainers.image.created=${{ steps.set-variables.outputs.CREATED }}
             org.opencontainers.image.revision=${{ steps.set-variables.outputs.VERSION }}
+
+  deploy:
+    needs: publish-container-image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STORE_RELEASE_ENABLED == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: ./.github/workflows/deploy-store-service.yaml
+    with:
+      service: order-service
+      digest: ${{ needs.publish-container-image.outputs.digest }}

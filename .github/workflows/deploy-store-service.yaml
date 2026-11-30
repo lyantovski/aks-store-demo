@@ -1,0 +1,77 @@
+name: Deploy changed store service
+
+on:
+  workflow_call:
+    inputs:
+      service: {required: true, type: string}
+      digest: {required: true, type: string}
+
+jobs:
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STORE_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: store-release
+    concurrency: store-release-${{ inputs.service }}
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    env:
+      SERVICE: ${{ inputs.service }}
+      DIGEST: ${{ inputs.digest }}
+      KUBECONFIG: ${{ runner.temp }}/store-aks.config
+    steps:
+      - name: Require a merged PR and current service sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$SERVICE" in
+            ai-service|makeline-service|order-service|product-service|store-admin|store-front|virtual-customer|virtual-worker) ;;
+            *) echo "::error::Not a store deployment"; exit 1 ;;
+          esac
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            jq -e --arg sha "$GITHUB_SHA" 'any(.[]; .base.ref == "main" and .merged_at != null and .merge_commit_sha == $sha)' >/dev/null
+          last_change() {
+            gh api --method GET "repos/$GITHUB_REPOSITORY/commits" -f sha="$1" -f path="src/$SERVICE" -F per_page=1 --jq '.[0].sha'
+          }
+          built=$(last_change "$GITHUB_SHA")
+          [[ -n "$built" && "$built" == "$(last_change main)" ]] || { echo "::error::Service sources have advanced"; exit 1; }
+
+      - uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29 # v1.3
+        with:
+          kubelogin-version: v0.2.18
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy exact build and wait for readiness
+        env:
+          AKS_RG: ${{ vars.AKS_RESOURCE_GROUP }}
+          AKS_NAME: ${{ vars.AKS_CLUSTER_NAME }}
+        run: |
+          set -euo pipefail
+          [[ "$AKS_RG" == rg-sandbox-kata && "$AKS_NAME" == sandbox-kata-aks-v2 ]]
+          if [[ "$(az aks show -g "$AKS_RG" -n "$AKS_NAME" --query aadProfile.managed -o tsv)" != true ]]; then
+            echo "::error::This release requires a Microsoft Entra-enabled Kubernetes API, not an admin kubeconfig."
+            exit 1
+          fi
+          az aks get-credentials -g "$AKS_RG" -n "$AKS_NAME" --file "$KUBECONFIG" --format exec
+          kubelogin convert-kubeconfig -l azurecli
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/$SERVICE@$DIGEST"
+          k=(kubectl -n aks-store-demo)
+          # Patch provenance and image together without affecting other containers.
+          patch=$(jq -cn --arg n "$SERVICE" --arg i "$image" --arg sha "$GITHUB_SHA" '{
+            metadata:{annotations:{"storefront.release/commit":$sha,"storefront.release/image":$i,"storefront.release/source":"github-actions"}},
+            spec:{template:{spec:{containers:[{name:$n,image:$i}]}}}
+          }')
+          "${k[@]}" patch "deployment/$SERVICE" --type=strategic --patch "$patch"
+          "${k[@]}" rollout status "deployment/$SERVICE" --timeout=5m
+          "${k[@]}" get "deployment/$SERVICE" -o json | jq -e --arg n "$SERVICE" --arg i "$image" '
+            any(.spec.template.spec.containers[]; .name == $n and .image == $i)
+            and .status.observedGeneration == .metadata.generation
+            and (.spec.replicas > 0) and .status.availableReplicas == .spec.replicas
+          '
