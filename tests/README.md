@@ -2,6 +2,10 @@
 
 This directory contains comprehensive Playwright end-to-end tests for the AKS Store Demo applications, including both the store front and store admin portals.
 
+On pushes to `main`, `test-e2e-main` builds the storefront, admin and their dependencies from the checked-out revision with Docker Compose on a disposable GitHub runner. Chromium runs the `e2e/` suites against that local store, not the public AKS endpoints. This job neither deploys a release nor needs Azure credentials.
+
+For the separate Azure provisioning test, use **Run workflow** and select `azure_e2e`. That path requires the Azure federated login, test environment settings and Playwright service configuration used by `test-e2e-reusable.yaml`. Use only a disposable Azure environment: the workflow runs `azd down --force --purge`.
+
 ## Test Structure
 
 The test suite is organized into three main categories: functional tests, comprehensive end-to-end scenarios, and traffic simulation tests:
