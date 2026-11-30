@@ -7,7 +7,6 @@ test.describe('store-admin comprehensive tests', () => {
 
   test('can add a new product', async ({ page }) => {
     await page.goto(testConfig.storeAdminUrl);
-    test.setTimeout(90000);
 
     // Navigate to Products page
     await page.getByRole('link', { name: 'Products' }).click();
@@ -18,40 +17,11 @@ test.describe('store-admin comprehensive tests', () => {
     await page.getByRole('spinbutton', { name: 'Price' }).fill('2.99');
     await page.getByRole('textbox', { name: 'Keywords' }).fill('dog, snack, treat');
 
-    // Wait for page to load
-    await page.waitForTimeout(10000);
-
-    // Try to use AI Assistant if available, with fallback to manual description
-    const askAIAssistantButton = page.locator('button:has-text("Ask AI Assistant")');
-    if (await askAIAssistantButton.isVisible()) {
-      await askAIAssistantButton.click();
-      try {
-        await page.waitForResponse(
-          response => response.url().includes('/api/ai/generate/description'),
-          { timeout: 30000 }
-        );
-      } catch {
-        console.log('AI Assistant timed out, falling back to manual description');
-        await page.getByRole('textbox', { name: 'Description' }).fill('Something tasty for the pups');
-      }
-    } else {
-      console.log('AI Assistant button not found, using manual description');
-      await page.getByRole('textbox', { name: 'Description' }).fill('Something tasty for the pups');
-    }
-
-    // Ensure description has a value before saving
-    const descriptionField = page.getByRole('textbox', { name: 'Description' });
-    if (await descriptionField.inputValue() === '') {
-      await descriptionField.fill('Something tasty for the pups');
-    }
-
-    // Save the product and wait for the dialog response
-    const dialogPromise = page.waitForEvent('dialog');
+    await page.getByRole('textbox', { name: 'Description' }).fill('Something tasty for the pups');
     await page.getByRole('button', { name: 'Save Product' }).click();
-    const dialog = await dialogPromise;
-    console.log(`Dialog message: ${dialog.message()}`);
-    expect(dialog.message()).toBe('Product saved successfully');
-    await dialog.dismiss();
+    await expect(page).toHaveURL(/\/product\/\d+$/);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Super Snacks - 2.99' })).toBeVisible();
   });
 
   test('can view and manage products list', async ({ page }) => {
