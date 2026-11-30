@@ -61,7 +61,7 @@ jobs:
         with:
           context: src/virtual-worker
           file: src/virtual-worker/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           cache-from: type=gha,scope=package-virtual-worker
           cache-to: type=gha,scope=package-virtual-worker,mode=max
           push: ${{ github.event_name == 'push' }}
