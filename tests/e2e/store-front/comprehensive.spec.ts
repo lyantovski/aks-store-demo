@@ -24,7 +24,7 @@ test.describe('Comprehensive Store Front Tests', () => {
 
     test('should display the company logo/header', async ({ page }) => {
       // Check for header content - should work with any company branding
-      await expect(page.locator('h1, .header, .logo')).toBeVisible();
+      await expect(page.getByRole('navigation').getByRole('img', { name: /Pet Store Logo/i })).toBeVisible();
     });
 
     test('should navigate between Products and Cart', async ({ page }) => {
