@@ -23,8 +23,7 @@ test('health route', async (t) => {
   })
   t.equal(res.statusCode, 200)
   t.same(JSON.parse(res.payload), {
-    status: 'ok',
-    version: process.env.APP_VERSION || '0.1.0'
+    status: 'ok'
   })
 })
 

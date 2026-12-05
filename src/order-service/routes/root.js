@@ -8,8 +8,7 @@ module.exports = async function (fastify, opts) {
   })
 
   fastify.get('/health', async function (request, reply) {
-    const appVersion = process.env.APP_VERSION || '0.1.0'
-    return { status: 'ok', version: appVersion }
+    reply.code(200).send({ status: 'ok' })
   })
 
   fastify.get('/hugs', async function (request, reply) {
