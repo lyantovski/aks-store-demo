@@ -16,34 +16,14 @@ This app can connect to either RabbitMQ or Azure Service Bus using AMQP 1.0. To 
 
 ### Option 1: RabbitMQ
 
-To run this against RabbitMQ. A docker-compose file is provided to make this easy. This will run RabbitMQ 4.x with the Management UI. AMQP 1.0 is supported natively in RabbitMQ 4.0 and later without any additional plugins.
-
-To run the necessary services, clone the repo, open a terminal, and navigate to the `order-service` directory. Then run the following command:
-
-```bash
-docker compose up
-```
-
-With the services running, open a new terminal and navigate to the `order-service` directory. Then run the following commands:
-
-```bash
-cat << EOF > .env
-ORDER_QUEUE_HOSTNAME=localhost
-ORDER_QUEUE_PORT=5672
-ORDER_QUEUE_USERNAME=username
-ORDER_QUEUE_PASSWORD=password
-ORDER_QUEUE_NAME=orders
-EOF
-
-# load the environment variables
-source .env
-```
+To run this against RabbitMQ. A docker-compose file is provided
+...
 
 ### Option 2: Azure Service Bus
 
 To run this against Azure Service Bus, you will need to create a Service Bus namespace and a queue. You can do this using the Azure CLI.
 
-```bash
+```
 az group create --name <resource-group-name> --location <location>
 az servicebus namespace create --name <namespace-name> --resource-group <resource-group-name>
 az servicebus queue create --name orders --namespace-name <namespace-name> --resource-group <resource-group-name>
@@ -53,7 +33,7 @@ Once you have created the Service Bus namespace and queue, you will need to deci
 
 If you choose to use Managed Identity, you will need to assign the `Azure Service Bus Data Sender` role to the identity that is running the app, which in this case will be your account. You can do this using the Azure CLI.
 
-```bash
+```
 PRINCIPALID=$(az ad signed-in-user show --query objectId -o tsv)
 SERVICEBUSBID=$(az servicebus namespace show --name <namespace-name> --resource-group <resource-group-name> --query id -o tsv)
 
@@ -64,13 +44,13 @@ Next, get the connection information for the Azure Service Bus queue and save th
 
 Next, get the hostname for the Azure Service Bus queue.
 
-```bash
+```
 HOSTNAME=$(az servicebus namespace show --name <namespace-name> --resource-group <resource-group-name> --query serviceBusEndpoint -o tsv | sed 's/https:\/\///;s/:443\///')
 ```
 
 Finally, save the environment variables to a `.env` file.
 
-```bash
+```
 cat << EOF > .env
 USE_WORKLOAD_IDENTITY_AUTH=true
 AZURE_SERVICEBUS_FULLYQUALIFIEDNAMESPACE=$HOSTNAME
@@ -83,13 +63,13 @@ source .env
 
 If you choose to use a shared access policy, you can create one using the Azure CLI. Otherwise, you can skip this step and proceed to [running the app locally](#running-the-app-locally).
 
-```bash
+```
 az servicebus queue authorization-rule create --name sender --namespace-name <namespace-name> --resource-group <resource-group-name> --queue-name orders --rights Send
 ```
 
 Next, get the connection information for the Azure Service Bus queue.
 
-```bash
+```
 HOSTNAME=$(az servicebus namespace show --name <namespace-name> --resource-group <resource-group-name> --query serviceBusEndpoint -o tsv | sed 's/https:\/\///;s/:443\///')
 
 PASSWORD=$(az servicebus queue authorization-rule keys list --namespace-name <namespace-name> --resource-group <resource-group-name> --queue-name orders --name sender --query primaryKey -o tsv)
@@ -97,7 +77,7 @@ PASSWORD=$(az servicebus queue authorization-rule keys list --namespace-name <na
 
 Finally, save the environment variables to a `.env` file.
 
-```bash
+```
 cat << EOF > .env
 ORDER_QUEUE_HOSTNAME=$HOSTNAME
 ORDER_QUEUE_USERNAME=sender
@@ -133,3 +113,14 @@ When the app is running, you should see output similar to the following:
 Using the [`test-order-service.http`](./test-order-service.http) file in the root of the repo, you can test the API. However, you will need to use VS Code and have the [REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) extension installed.
 
 To view the order messages in RabbitMQ, open a browser and navigate to [http://localhost:15672](http://localhost:15672). Log in with the username and password you provided in the environment variables above. Then click on the **Queues** tab and click on your **orders** queue. After you've submitted a few orders, you should see the messages in the queue.
+
+## Running the tests
+
+To run the unit tests for this service, use the following commands:
+
+```bash
+npm ci --no-audit --no-fund
+npm test
+```
+
+This will install the dependencies and run all unit tests defined in the `test` directory.
