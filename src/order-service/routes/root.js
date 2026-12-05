@@ -1,4 +1,4 @@
-'use strict'
+const packageJson = require('../package.json');
 
 module.exports = async function (fastify, opts) {
   fastify.post('/', async function (request, reply) {
@@ -14,5 +14,9 @@ module.exports = async function (fastify, opts) {
 
   fastify.get('/hugs', async function (request, reply) {
     return { hugs: fastify.someSupport() }
+  })
+
+  fastify.get('/version', async function (request, reply) {
+    return { service: 'order-service', version: packageJson.version }
   })
 }
